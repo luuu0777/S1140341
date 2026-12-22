@@ -23,30 +23,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.vision.digitalink.DigitalInkRecognition
+import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel
+import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier
+import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
+import com.google.mlkit.vision.digitalink.Ink
 import tw.edu.pu.csim.luuu0777.s1140341.ui.theme.S1140341Theme
 
 class MainActivity : ComponentActivity() {
@@ -67,20 +74,50 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ExamScreen(modifier: Modifier = Modifier) {
-    // 1. 動物圖片清單（請確保 res/drawable 資料夾裡有對應的圖片檔名）
+    // 1. 動物圖片清單
     val animalImages = listOf(
         R.drawable.fish to "幸福魚 (fish)",
         R.drawable.sheep to "喜樂羊 (sheep)",
         R.drawable.dove to "平安鴿 (dove)"
     )
     var promptText by remember { mutableStateOf("上下捲動，點選動物") }
-    // 用來控制右上角提示文字（清除時顯示，畫圖時清空）
     var statusText by remember { mutableStateOf("請在畫布塗鴉，再按「辨識」") }
 
-    // 用來儲存畫布上的筆畫
+    // 畫布筆畫
     val paths = remember { mutableStateListOf<Path>() }
     var currentPath by remember { mutableStateOf(Path()) }
-    var redrawTrigger by remember { mutableIntStateOf(0) } // 觸發畫布即時重繪
+    var redrawTrigger by remember { mutableIntStateOf(0) }
+
+    // 目前題目的英文答案
+    var targetAnimal by remember { mutableStateOf("") }
+
+    // ML Kit Digital Ink 筆畫容器
+    var inkBuilder by remember { mutableStateOf(Ink.builder()) }
+    var strokeBuilder by remember { mutableStateOf<Ink.Stroke.Builder?>(null) }
+
+    // 初始化 zxx-Zsym-x-autodraw 辨識模型與辨識器
+    val model = remember {
+        val modelIdentifier =
+            DigitalInkRecognitionModelIdentifier.fromLanguageTag("zxx-Zsym-x-autodraw")
+        DigitalInkRecognitionModel.builder(modelIdentifier!!).build()
+    }
+    val recognizer = remember {
+        DigitalInkRecognition.getClient(
+            DigitalInkRecognizerOptions.builder(model).build()
+        )
+    }
+    val remoteModelManager = remember { RemoteModelManager.getInstance() }
+
+    // App 啟動時自動下載模型
+    LaunchedEffect(Unit) {
+        remoteModelManager.download(model, DownloadConditions.Builder().build())
+            .addOnSuccessListener {
+                // 模型下載完成
+            }
+            .addOnFailureListener {
+                statusText = "模型下載失敗，請檢查網路"
+            }
+    }
 
     // 最外層使用 Row：分成「左欄」與「右欄」
     Row(
@@ -125,6 +162,12 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                             .size(150.dp)
                             .clickable {
                                 promptText = "請畫出 $animalName"
+                                targetAnimal = when {
+                                    animalName.contains("fish") -> "fish"
+                                    animalName.contains("sheep") -> "sheep"
+                                    animalName.contains("dove") -> "dove"
+                                    else -> ""
+                                }
                             }
                     )
                 }
@@ -145,7 +188,26 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(onClick = {
-                    // 後續題目可在此加入辨識功能
+                    if (paths.isEmpty()) {
+                        statusText = "請先塗鴉"
+                    } else {
+                        statusText = "辨識中..."
+                        val ink = inkBuilder.build()
+                        recognizer.recognize(ink)
+                            .addOnSuccessListener { result ->
+                                val recognizedText =
+                                    result.candidates.firstOrNull()?.text ?: "無法辨識"
+                                statusText =
+                                    if (recognizedText.equals(targetAnimal, ignoreCase = true)) {
+                                        "辨識結果: $recognizedText，答對了！"
+                                    } else {
+                                        "辨識結果: $recognizedText，與題目不符！"
+                                    }
+                            }
+                            .addOnFailureListener {
+                                statusText = "辨識失敗，請確認模型已下載"
+                            }
+                    }
                 }) {
                     Text(text = "辨識", fontSize = 16.sp)
                 }
@@ -155,6 +217,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 Button(onClick = {
                     paths.clear()
                     currentPath = Path()
+                    inkBuilder = Ink.builder() // 清空 ML Kit 筆畫
                     redrawTrigger++
                     statusText = "請在畫布塗鴉，再按「辨識」"
                 }) {
@@ -169,7 +232,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 )
             }
 
-// 下排：藍色邊框塗鴉畫布 (Canvas)
+            // 下排：藍色邊框塗鴉畫布 (Canvas)
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -180,15 +243,33 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                             onDragStart = { offset ->
                                 statusText = "" // 開始塗鴉時隱藏提示文字
                                 currentPath = Path().apply { moveTo(offset.x, offset.y) }
+                                strokeBuilder = Ink.Stroke.builder().apply {
+                                    addPoint(
+                                        Ink.Point.create(
+                                            offset.x,
+                                            offset.y,
+                                            System.currentTimeMillis()
+                                        )
+                                    )
+                                }
                                 redrawTrigger++
                             },
                             onDrag = { change, _ ->
                                 change.consume()
                                 currentPath.lineTo(change.position.x, change.position.y)
+                                strokeBuilder?.addPoint(
+                                    Ink.Point.create(
+                                        change.position.x,
+                                        change.position.y,
+                                        System.currentTimeMillis()
+                                    )
+                                )
                                 redrawTrigger++
                             },
                             onDragEnd = {
                                 paths.add(currentPath)
+                                strokeBuilder?.let { inkBuilder.addStroke(it.build()) }
+                                strokeBuilder = null
                                 currentPath = Path()
                                 redrawTrigger++
                             }
