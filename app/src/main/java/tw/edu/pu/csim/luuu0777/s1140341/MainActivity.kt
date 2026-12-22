@@ -35,6 +35,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import tw.edu.pu.csim.luuu0777.s1140341.ui.theme.S1140341Theme
 
 class MainActivity : ComponentActivity() {
@@ -57,9 +61,11 @@ class MainActivity : ComponentActivity() {
 fun ExamScreen(modifier: Modifier = Modifier) {
     // 1. 動物圖片清單（請確保 res/drawable 資料夾裡有對應的圖片檔名）
     val animalImages = listOf(
-        R.drawable.fish,
-        R.drawable.sheep
+        R.drawable.fish to "幸福魚 (fish)",
+        R.drawable.sheep to "喜樂羊 (sheep)",
+        R.drawable.dove to "平安鴿 (dove)"
     )
+    var promptText by remember { mutableStateOf("上下捲動，點選動物") }
 
     // 最外層使用 Row：分成「左欄」與「右欄」
     Row(
@@ -83,7 +89,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "上下捲動，點選動物",
+                text = promptText,
                 fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -95,15 +101,15 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                items(animalImages) { imageRes ->
+                items(animalImages) { (imageRes, animalName) ->
                     Image(
                         painter = painterResource(id = imageRes),
-                        contentDescription = "animal",
+                        contentDescription = animalName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .size(150.dp)
                             .clickable {
-                                // 後續題目可在此加入點選動物的動作
+                                promptText = "請畫出 $animalName"
                             }
                     )
                 }
